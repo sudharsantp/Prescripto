@@ -17,7 +17,7 @@ const normalizeTime = (value = '') => {
 
 const Appointment = () => {
   const { docId } = useParams()
-  const { doctors, doctorsLoading, doctorsError, getDoctorsData, currencySymbol, backendUrl, token } = useContext(AppContext)
+  const { doctors, doctorsLoading, doctorsError, getDoctorsData, currencySymbol, backendUrl, token, isDemoMode } = useContext(AppContext)
   const dayOfWeek = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
   const navigate = useNavigate()
 
@@ -26,6 +26,7 @@ const Appointment = () => {
   const [slotIndex, setSlotIndex] = useState(0)
   const [slotTime, setSlotTime] = useState('')
   const [booking, setBooking] = useState(false)
+  const [demoConfirmation, setDemoConfirmation] = useState('')
   const bookingRef = useRef(false)
 
   useEffect(() => {
@@ -88,7 +89,7 @@ const Appointment = () => {
 
   const bookAppointment = async () => {
     if (bookingRef.current) return
-    if (!token) {
+    if (!isDemoMode && !token) {
       toast.warn('Login to book appointment')
       return navigate('/login')
     }
@@ -106,6 +107,12 @@ const Appointment = () => {
 
     if (!docInfo.available) {
       toast.warn('This doctor is currently unavailable')
+      return
+    }
+
+    if (isDemoMode) {
+      const date = selectedDaySlots[0].datetime
+      setDemoConfirmation(`Simulated selection: ${docInfo.name}, ${date.getUTCDate()}/${date.getUTCMonth() + 1}/${date.getUTCFullYear()} at ${slotTime} (IST). No appointment has been booked.`)
       return
     }
 
@@ -210,7 +217,7 @@ const Appointment = () => {
           {docSlots.map((item, index) => (
             item.length > 0 && (
               <div
-                onClick={() => { setSlotIndex(index); setSlotTime('') }}
+                onClick={() => { setSlotIndex(index); setSlotTime(''); setDemoConfirmation('') }}
                 className={`text-center py-6 min-w-16 rounded-full cursor-pointer ${slotIndex === index ? 'bg-primary text-white' : 'border border-gray-200'}`}
                 key={index}
               >
@@ -223,7 +230,7 @@ const Appointment = () => {
         <div className='flex items-center gap-3 w-full overflow-x-scroll mt-4'>
           {currentDaySlots.length > 0 ? currentDaySlots.map((item, index) => (
             <p
-              onClick={() => setSlotTime(item.time)}
+              onClick={() => { setSlotTime(item.time); setDemoConfirmation('') }}
               className={`text-sm font-light flex-shrink-0 px-5 py-2 rounded-full cursor-pointer ${item.time === slotTime ? 'bg-primary text-white' : 'text-gray-400 border border-gray-300'}`}
               key={index}
             >
@@ -234,6 +241,7 @@ const Appointment = () => {
           )}
         </div>
         <button onClick={bookAppointment} disabled={booking || !docInfo.available} className='bg-primary text-white text-sm font-light px-14 py-3 rounded-full my-6 disabled:opacity-50'>{booking ? 'Booking...' : docInfo.available ? 'Book an Appointment' : 'Doctor unavailable'}</button>
+        {demoConfirmation && <p role='status' className='text-sm text-gray-700 mb-6'>{demoConfirmation}</p>}
       </div>
       {/*-----Listing Related Doctors-----*/}
       <RelatedDoctors docId={docId} speciality={docInfo.speciality} />

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import axios from 'axios';
 import { toast } from 'react-toastify'
+import { demoDoctors, isDemoMode } from '../demo'
 
 export const AppContext = createContext()
 
@@ -17,16 +18,17 @@ const isRetryableError = (error) => {
 
 const AppContextProvider = (props) => {
     const currencySymbol = '₹'
-    const backendUrl = import.meta.env.VITE_BACKEND_URL
-    const [doctors, setDoctors] = useState([])
-    const [doctorsLoading, setDoctorsLoading] = useState(true)
+    const backendUrl = isDemoMode ? '' : import.meta.env.VITE_BACKEND_URL
+    const [doctors, setDoctors] = useState(isDemoMode ? demoDoctors : [])
+    const [doctorsLoading, setDoctorsLoading] = useState(!isDemoMode)
     const [doctorsError, setDoctorsError] = useState(null)
     const [doctorsStatus, setDoctorsStatus] = useState('Loading doctors...')
-    const [token, setToken] = useState(localStorage.getItem('token') ? localStorage.getItem('token') : false)
+    const [token, setToken] = useState(() => isDemoMode ? false : localStorage.getItem('token') || false)
     const [userData, setUserData] = useState(false)
     const inFlightRef = useRef(null)
 
     const getDoctorsData = useCallback(async () => {
+        if (isDemoMode) return
         if (inFlightRef.current) {
             return inFlightRef.current
         }
@@ -93,6 +95,7 @@ const AppContextProvider = (props) => {
     }, [backendUrl])
 
     const loadUserProfileData = useCallback(async () => {
+        if (isDemoMode) return
         try {
             const { data } = await axios.get(`${backendUrl}/api/user/get-profile`, {
                 headers: { token },
@@ -119,7 +122,8 @@ const AppContextProvider = (props) => {
         token, setToken,
         backendUrl,
         userData, setUserData,
-        loadUserProfileData
+        loadUserProfileData,
+        isDemoMode
     }
 
     useEffect(() => {
