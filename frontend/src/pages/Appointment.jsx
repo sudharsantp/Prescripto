@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AppContext } from '../context/AppContext'
 import { assets } from '../assets/assets'
 import RelatedDoctors from '../components/RelatedDoctors'
+import DemoCheckout from '../components/DemoCheckout'
 import { toast } from 'react-toastify'
 import axios from 'axios'
 
@@ -26,13 +27,20 @@ const Appointment = () => {
   const [slotIndex, setSlotIndex] = useState(0)
   const [slotTime, setSlotTime] = useState('')
   const [booking, setBooking] = useState(false)
-  const [demoConfirmation, setDemoConfirmation] = useState('')
+  const [demoCheckout, setDemoCheckout] = useState(null)
+  const [demoStatus, setDemoStatus] = useState('')
+  const bookingButton = useRef(null)
   const bookingRef = useRef(false)
 
   useEffect(() => {
     const foundDoc = doctors.find(doc => doc._id === docId) || null
     setDocInfo(foundDoc)
   }, [doctors, docId])
+
+  useEffect(() => {
+    setDemoCheckout(null)
+    setDemoStatus('')
+  }, [docId])
 
   useEffect(() => {
     if (!docInfo) {
@@ -111,8 +119,15 @@ const Appointment = () => {
     }
 
     if (isDemoMode) {
-      const date = selectedDaySlots[0].datetime
-      setDemoConfirmation(`Simulated selection: ${docInfo.name}, ${date.getUTCDate()}/${date.getUTCMonth() + 1}/${date.getUTCFullYear()} at ${slotTime} (IST). No appointment has been booked.`)
+      const date = selectedDaySlots.find(({ time }) => time === slotTime)?.datetime
+      if (!date) return
+      setDemoStatus('')
+      setDemoCheckout({
+        doctor: docInfo.name,
+        date: new Intl.DateTimeFormat('en-IN', { dateStyle: 'long', timeZone: 'UTC' }).format(date),
+        time: slotTime,
+        fee: `${currencySymbol}${docInfo.fees}`
+      })
       return
     }
 
@@ -195,7 +210,7 @@ const Appointment = () => {
         </div>
         <div className='flex-1 border border-gray-400 rounded-lg p-8 py-7 bg-white mx-2 sm:mx-0 mt-[-80px] sm:mt-0'>
           {/*----- Doc Info ----*/}
-          <p className='flex items-center gap-2 text-2xl font-medium text-gray-900'>{docInfo.name} <img className='w-5' src={assets.verified_icon} alt="" /></p>
+          <p className='flex items-center gap-2 text-2xl font-medium text-gray-900'>{docInfo.name} {!isDemoMode && <img className='w-5' src={assets.verified_icon} alt="" />}</p>
           <div className='flex items-center gap-2 text-sm mt-1 text-gray-600'>
             <p>{docInfo.degree} - {docInfo.speciality}</p>
             <button className='py-0.5 px-2 border text-xs rounded-full'>{docInfo.experience}</button>
@@ -216,32 +231,41 @@ const Appointment = () => {
         <div className='flex gap-3 items-center w-full overflow-x-scroll mt-4'>
           {docSlots.map((item, index) => (
             item.length > 0 && (
-              <div
-                onClick={() => { setSlotIndex(index); setSlotTime(''); setDemoConfirmation('') }}
+              <button type='button'
+                aria-pressed={slotIndex === index}
+                onClick={() => { setSlotIndex(index); setSlotTime(''); setDemoStatus('') }}
                 className={`text-center py-6 min-w-16 rounded-full cursor-pointer ${slotIndex === index ? 'bg-primary text-white' : 'border border-gray-200'}`}
                 key={index}
               >
-                <p>{dayOfWeek[item[0].datetime.getUTCDay()]}</p>
-                <p>{item[0].datetime.getUTCDate()}</p>
-              </div>
+                <span className='block'>{dayOfWeek[item[0].datetime.getUTCDay()]}</span>
+                <span className='block'>{item[0].datetime.getUTCDate()}</span>
+              </button>
             )
           ))}
         </div>
         <div className='flex items-center gap-3 w-full overflow-x-scroll mt-4'>
           {currentDaySlots.length > 0 ? currentDaySlots.map((item, index) => (
-            <p
-              onClick={() => { setSlotTime(item.time); setDemoConfirmation('') }}
+            <button type='button'
+              aria-pressed={item.time === slotTime}
+              onClick={() => { setSlotTime(item.time); setDemoStatus('') }}
               className={`text-sm font-light flex-shrink-0 px-5 py-2 rounded-full cursor-pointer ${item.time === slotTime ? 'bg-primary text-white' : 'text-gray-400 border border-gray-300'}`}
               key={index}
             >
               {item.time.toLowerCase()}
-            </p>
+            </button>
           )) : (
             <p className='text-sm text-gray-400 font-light'>No available slots for this day.</p>
           )}
         </div>
-        <button onClick={bookAppointment} disabled={booking || !docInfo.available} className='bg-primary text-white text-sm font-light px-14 py-3 rounded-full my-6 disabled:opacity-50'>{booking ? 'Booking...' : docInfo.available ? 'Book an Appointment' : 'Doctor unavailable'}</button>
-        {demoConfirmation && <p role='status' className='text-sm text-gray-700 mb-6'>{demoConfirmation}</p>}
+        <button ref={bookingButton} onClick={bookAppointment} disabled={booking || !docInfo.available} className='bg-primary text-white text-sm font-light px-14 py-3 rounded-full my-6 disabled:opacity-50'>{booking ? 'Booking...' : docInfo.available ? (isDemoMode ? 'Continue to simulated checkout' : 'Book an Appointment') : 'Doctor unavailable'}</button>
+        {demoStatus && <p role='status' className='text-sm text-gray-700 mb-6'>{demoStatus}</p>}
+        {isDemoMode && demoCheckout && (
+          <DemoCheckout appointment={demoCheckout} onClose={(success) => {
+            setDemoCheckout(null)
+            setDemoStatus(success ? '' : 'Simulated payment cancelled. No actual appointment or payment has been processed.')
+            bookingButton.current?.focus()
+          }} />
+        )}
       </div>
       {/*-----Listing Related Doctors-----*/}
       <RelatedDoctors docId={docId} speciality={docInfo.speciality} />
