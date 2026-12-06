@@ -1,5 +1,4 @@
 import React,{useContext, useState} from 'react'
-import { assets } from '../assets/assets'
 import { AdminContext } from '../context/AdminContext'
 import axios from 'axios'
 import { toast } from 'react-toastify'
@@ -41,7 +40,7 @@ const onSubmitHandler =async (event) =>{
             }
         }
     } catch (error) {
-        
+        toast.error(error?.response?.data?.message || 'Unable to sign in')
     }
 
 }

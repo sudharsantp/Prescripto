@@ -188,53 +188,35 @@ const cancelAppointment = async (req, res) => {
         res.json({ success: false, message: error.message })
     }
 }
-const razorpayInstance = new razorpay({
-    key_id: process.env.RAZORPAY_KEY_ID,
-    key_secret: process.env.RAZORPAY_KEY_SECERET
-})
+const getRazorpayInstance = () => {
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim()
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim()
+
+    if (!keyId || !keySecret) {
+        throw new Error('Razorpay credentials are not configured')
+    }
+
+    return new razorpay({
+        key_id: keyId,
+        key_secret: keySecret
+    })
+}
+
+const PAYMENTS_DISABLED_MESSAGE = 'Online payment is temporarily disabled while payment verification is being upgraded. Please pay at the clinic.'
+
 //API to make payment of appointment
 const paymentRazorpay = async (req, res) => {
-
-    try {
-        const { appointmentId } = req.body
-        const appointmentData = await appointmentModel.findById(appointmentId)
-        if (!appointmentData || appointmentData.cancelled) {
-            return res.json({ success: false, message: "Appointment Cancelled or not found" })
-
-        }
-        //Razor payment
-        const options = {
-            amount: appointmentData.amount * 100,
-            currency: process.env.CURRENCY,
-            receipt: appointmentId,
-
-        }
-        //order
-        const order = await razorpayInstance.orders.create(options)
-        res.json({ success: true, order })
-
-    } catch (error) {
-        console.log(error)
-        res.json({ success: false, message: error.message })
-    }
-
+    return res.status(503).json({
+        success: false,
+        message: PAYMENTS_DISABLED_MESSAGE
+    })
 }
+
 //api to verify razorpay
-const verifyRazorpay = async (req,res)=>{
-    try {
-        const {razorpay_order_id} = req.body
-        const orderInfo = await razorpayInstance.orders.fetch(razorpay_order_id)
-        
-        if (orderInfo.status === 'paid') {
-            await appointmentModel.findByIdAndUpdate(orderInfo.receipt,{payment:true})
-            res.json({success:true,message:"Payment Successful"})
-        }
-        else{
-            res.json({success:true,message:"Payment Failed"})
-        }
-    } catch (error) { 
-        console.log(error)
-        res.json({ success: false, message: error.message })
-    }
+const verifyRazorpay = async (req, res) => {
+    return res.status(503).json({
+        success: false,
+        message: PAYMENTS_DISABLED_MESSAGE
+    })
 }
-export { registerUser, loginUser, getProfile, updateProfile, bookAppointment, listAppointment, cancelAppointment,paymentRazorpay,verifyRazorpay }
+export { registerUser, loginUser, getProfile, updateProfile, bookAppointment, listAppointment, cancelAppointment, paymentRazorpay, verifyRazorpay, getRazorpayInstance }

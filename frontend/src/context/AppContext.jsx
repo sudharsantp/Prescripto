@@ -1,72 +1,138 @@
-import { createContext, useState } from "react";
+import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import axios from 'axios';
-import { useEffect } from "react";
 import { toast } from 'react-toastify'
 
 export const AppContext = createContext()
+
+const ATTEMPT_TIMEOUTS_MS = [30000, 35000]
+const RETRY_DELAY_MS = 2000
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const isRetryableError = (error) => {
+    if (!error) return false
+    if (error.code === 'ECONNABORTED' || !error.response) return true
+    return error.response.status >= 500
+}
+
 const AppContextProvider = (props) => {
     const currencySymbol = '₹'
     const backendUrl = import.meta.env.VITE_BACKEND_URL
     const [doctors, setDoctors] = useState([])
-    const [token, setToken] = useState(localStorage.getItem('token')?localStorage.getItem('token'):false)
-    const [userData, setUserData]=useState(false)
+    const [doctorsLoading, setDoctorsLoading] = useState(true)
+    const [doctorsError, setDoctorsError] = useState(null)
+    const [doctorsStatus, setDoctorsStatus] = useState('Loading doctors...')
+    const [token, setToken] = useState(localStorage.getItem('token') ? localStorage.getItem('token') : false)
+    const [userData, setUserData] = useState(false)
+    const inFlightRef = useRef(null)
 
+    const getDoctorsData = useCallback(async () => {
+        if (inFlightRef.current) {
+            return inFlightRef.current
+        }
 
+        const runFetch = async () => {
+            if (!backendUrl) {
+                const msg = 'Backend URL is not configured.'
+                setDoctorsError(msg)
+                setDoctorsLoading(false)
+                return
+            }
 
-    const getDoctorsData = async () => {
+            setDoctorsLoading(true)
+            setDoctorsError(null)
+            setDoctorsStatus('Loading doctors... Initial server wake-up may take a few seconds.')
+
+            let lastErrorMessage = 'Unable to load doctors right now. Please try again.'
+
+            for (let i = 0; i < ATTEMPT_TIMEOUTS_MS.length; i++) {
+                const timeout = ATTEMPT_TIMEOUTS_MS[i]
+                try {
+                    const { data } = await axios.get(`${backendUrl}/api/doctor/list`, {
+                        timeout
+                    })
+
+                    if (data?.success && Array.isArray(data.doctors)) {
+                        setDoctors(data.doctors)
+                        setDoctorsError(null)
+                        setDoctorsLoading(false)
+                        return
+                    }
+
+                    lastErrorMessage = data?.message || 'Unable to load doctors.'
+                    break
+                } catch (error) {
+                    const serverMessage = error?.response?.data?.message
+                    if (error?.code === 'ECONNABORTED') {
+                        lastErrorMessage = 'Server took too long to respond (possible cold start). Please retry.'
+                    } else if (serverMessage) {
+                        lastErrorMessage = serverMessage
+                    } else {
+                        lastErrorMessage = error?.message || 'Network error while loading doctors.'
+                    }
+
+                    if (i < ATTEMPT_TIMEOUTS_MS.length - 1 && isRetryableError(error)) {
+                        setDoctorsStatus('Server is waking up... retrying automatically.')
+                        await sleep(RETRY_DELAY_MS)
+                        continue
+                    }
+                    break
+                }
+            }
+
+            setDoctorsError(lastErrorMessage)
+            setDoctorsLoading(false)
+            toast.error(lastErrorMessage)
+        }
+
+        inFlightRef.current = runFetch().finally(() => {
+            inFlightRef.current = null
+        })
+
+        return inFlightRef.current
+    }, [backendUrl])
+
+    const loadUserProfileData = useCallback(async () => {
         try {
-            const { data } = await axios.get(backendUrl + '/api/doctor/list')
+            const { data } = await axios.get(`${backendUrl}/api/user/get-profile`, {
+                headers: { token },
+                timeout: ATTEMPT_TIMEOUTS_MS[0]
+            })
             if (data.success) {
-                setDoctors(data.doctors)
-
+                setUserData(data.userData)
             } else {
                 toast.error(data.message)
             }
         } catch (error) {
             console.log(error)
-            toast.error(error.message)
+            toast.error(error?.response?.data?.message || error.message)
         }
-    }
-    const loadUserProfileData = async()=>{
-        try {
-            const{data} = await axios.get(backendUrl+'/api/user/get-profile',{headers:{token}})
-            if(data.success){
-                setUserData(data.userData)
+    }, [backendUrl, token])
 
-            }
-            else{
-                toast.error(data.message)
-            }
-        } catch (error) {
-            console.log(error)
-            toast.error(error.message)
-        }
-    }
     const value = {
         getDoctorsData,
-        doctors, currencySymbol,
+        doctors,
+        doctorsLoading,
+        doctorsError,
+        doctorsStatus,
+        currencySymbol,
         token, setToken,
         backendUrl,
-        userData,setUserData,
+        userData, setUserData,
         loadUserProfileData
     }
 
     useEffect(() => {
         getDoctorsData()
-    }, [])
+    }, [getDoctorsData])
 
-    useEffect(()=>{
-        if(token){
+    useEffect(() => {
+        if (token) {
             loadUserProfileData()
-        }
-        else
-        {
+        } else {
             setUserData(false)
         }
-
-    },[token])
-
-
+    }, [token, loadUserProfileData])
 
     return (
         <AppContext.Provider value={value}>
