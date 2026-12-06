@@ -1,3 +1,4 @@
+import { cancel } from '../services/appointments.js'
 import validator from "validator"
 import bcrypt from "bcryptjs"
 import {v2 as cloudniary} from "cloudinary"
@@ -5,6 +6,7 @@ import doctorModel from "../models/doctorModel.js"
 import jwt from 'jsonwebtoken'
 import appointmentModel from "../models/appointmentModel.js"
 import userModel  from "../models/userModel.js"
+import { unlink } from 'node:fs/promises'
 
 
 // API adding doctor
@@ -12,12 +14,15 @@ const addDoctor = async (req,res)=> {
     try{
         const {name, email, password, speciality, degree, experience, about, fees, address} = req.body
         const imageFile= req.file
-        console.log({name, email, password,speciality,degree, experience,about, fees, address})
+
         // checking for all data to add doctor
-        if(!name || !email || !password ||!speciality ||!degree ||!experience ||!about||!fees||!address)
+        if(!name || !email || !password ||!speciality ||!degree ||!experience ||!about||!fees||!address || !imageFile)
             {
                 return res.json({success:false,message:"Missing Details"})
             }
+            let parsedAddress
+            try { parsedAddress = JSON.parse(address) } catch { return res.json({success:false,message:'Invalid address'}) }
+            if (!parsedAddress || typeof parsedAddress !== 'object' || Array.isArray(parsedAddress) || typeof parsedAddress.line1 !== 'string' || typeof parsedAddress.line2 !== 'string' || !Number.isFinite(Number(fees)) || Number(fees) < 0 || [name, speciality, degree, experience, about].some(value => typeof value !== 'string' || !value.trim())) return res.json({success:false,message:'Invalid doctor details'})
             //validating email format
             if(!validator.isEmail(email)){
                 return res.json({success:false,message:"Please enter a valid email"})
@@ -45,7 +50,7 @@ const addDoctor = async (req,res)=> {
                 experience,
                 about,
                 fees,
-                address:JSON.parse(address),
+                address:parsedAddress,
                 date:Date.now()
             }
             const newDoctor =new doctorModel(doctorData)
@@ -61,6 +66,8 @@ const addDoctor = async (req,res)=> {
         console.log(error)
         res.json({success:false,message : error.message})
 
+    } finally {
+        if (req.file?.path) await unlink(req.file.path).catch(() => {})
     }
 
 }
@@ -70,7 +77,7 @@ const loginAdmin = async(req,res) =>{
         const {email,password}=req.body
         if(email === process.env.ADMIN_EMAIL && password === process.env.ADMIN_PASSWORD){
 
-            const token = jwt.sign(email+password,process.env.JWT_SECRET)
+            const token = jwt.sign({ role: 'admin' },process.env.JWT_SECRET, { expiresIn: '1d' })
             res.json({success:true,token})
 
         }else{
@@ -108,23 +115,9 @@ const appointmentsAdmin=async(req,res)=>{
 //api for appointment cancellation
 const appointmentCancel = async (req, res) => {
     try {
-        
-        const { appointmentId } = req.body
-        const appointmentData = await appointmentModel.findById(appointmentId)
-
-        await appointmentModel.findByIdAndUpdate(appointmentId, { cancelled: true })
-        // releasing slots
-        const { docId, slotDate, slotTime } = appointmentData
-        const doctorData = await doctorModel.findById(docId)
-        let slots_booked = doctorData.slots_booked
-        slots_booked[slotDate] = slots_booked[slotDate].filter(e => e !== slotTime)
-        await doctorModel.findByIdAndUpdate(docId, { slots_booked })
+        await cancel({ appointmentId: req.body.appointmentId })
         res.json({ success: true, message: 'Appointment Cancelled' })
-
-    } catch (error) {
-        console.log(error)
-        res.json({ success: false, message: error.message })
-    }
+    } catch (error) { res.json({ success: false, message: error.message }) }
 }
 //api for getting dashboard data
 const adminDashboard = async (req,res)=>{

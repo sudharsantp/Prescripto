@@ -1,23 +1,11 @@
 import jwt from 'jsonwebtoken'
-//admin authentication middleware
-const authAdmin = async (req,res,next)=>{
-    try{
-        const {atoken} = req.headers
-        if(!atoken){
-            return res.json({success:false,message:'Not Authorized Login Again'})
-        }
-        const token_decode = jwt.verify(atoken,process.env.JWT_SECRET)
-        if(token_decode !== process.env.ADMIN_EMAIL + process.env.ADMIN_PASSWORD) {
-            return res.json({success:false,message:'Not Authorized Login Again'})
 
-        }
+export default function authAdmin(req, res, next) {
+    try {
+        const payload = jwt.verify(req.headers.atoken, process.env.JWT_SECRET, { algorithms: ['HS256'] })
+        if (payload.role !== 'admin') throw new Error('Invalid role')
         next()
-
-    }catch(error)
-    {
-        console.log(error)
-        resizeBy.json({success:false,message:error.message})
+    } catch {
+        res.status(401).json({ success: false, message: 'Not Authorized. Login Again.' })
     }
 }
-export default authAdmin
-

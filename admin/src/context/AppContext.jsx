@@ -8,7 +8,9 @@ const currency = '₹'
 const calculateAge = (dob) =>{
 const today = new Date()
 const birthDate = new Date(dob)
+if (!dob || Number.isNaN(birthDate.getTime()) || birthDate > today) return '—'
 let age = today.getFullYear()-birthDate.getFullYear()
+if (today.getMonth() < birthDate.getMonth() || (today.getMonth() === birthDate.getMonth() && today.getDate() < birthDate.getDate())) age--
 return age
 }
 const months = [" ","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]

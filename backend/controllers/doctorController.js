@@ -1,3 +1,4 @@
+import { cancel } from '../services/appointments.js'
 import doctorModel from "../models/doctorModel.js"
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
@@ -22,8 +23,7 @@ const doctorList = async (req,res) =>{
         res.json({success:true,doctors})
         
     } catch (error) {
-        console.log(error)
-        res.json({success:false,message:error.message})
+        res.status(500).json({success:false,message:'Unable to load doctors'})
     }
 
 }
@@ -38,7 +38,7 @@ const loginDoctor = async (req,res)=>{
         }
         const isMatch = await bcrypt.compare(password,doctor.password)
        if (isMatch) {
-        const token = jwt.sign({id:doctor._id},process.env.JWT_SECRET)
+        const token = jwt.sign({id:doctor._id, role: 'doctor'},process.env.JWT_SECRET, { expiresIn: '1d' })
         res.json({success:true,token})
        }
        else{
@@ -67,9 +67,11 @@ const appointmentComplete = async (req,res)=>{
     try {
         const {appointmentId} = req.body
         const docId = req.docId;
-       const appointmentData = await appointmentModel.findById(appointmentId)
-       if (appointmentData && appointmentData.docId===docId) {
-        await appointmentModel.findByIdAndUpdate(appointmentId,{isCompleted:true})
+       const appointmentData = await appointmentModel.findOneAndUpdate(
+        { _id: appointmentId, docId, cancelled: { $ne: true }, isCompleted: { $ne: true } },
+        { $set: { isCompleted: true } }
+       )
+       if (appointmentData) {
         return res.json({success:true,message:'Appointment Completed'})
        }
        else
@@ -85,31 +87,16 @@ const appointmentComplete = async (req,res)=>{
     }
 }
 //api to cancel the appointment for doctor panel
-const appointmentCancel = async (req,res)=>{
+const appointmentCancel = async (req, res) => {
     try {
-        const {appointmentId} = req.body
-        const docId = req.docId;
-       const appointmentData = await appointmentModel.findById(appointmentId)
-       if (appointmentData && appointmentData.docId===docId) {
-        await appointmentModel.findByIdAndUpdate(appointmentId,{cancelled:true})
-        return res.json({success:true,message:'Appointment Cancelled'})
-       }
-       else
-       {
-        return res.json({success:false,message:'Cancellation Failed'})
-       }
-
-
-
-    } catch (error) {
-        console.log(error)
-        res.json({success:false,message:error.message})
-    }
+        await cancel({ appointmentId: req.body.appointmentId, docId: req.docId })
+        res.json({ success: true, message: 'Appointment Cancelled' })
+    } catch (error) { res.json({ success: false, message: error.message }) }
 }
 //api to get dashboard
 const doctorDashboard = async (req,res)=>{
     try {
-        const {docId} =req.docId
+        const docId = req.docId
         
         const appointments = await appointmentModel.find({docId})
         let earnings =0
@@ -119,17 +106,12 @@ const doctorDashboard = async (req,res)=>{
           }
         })
 
-        let patients = []
-        appointments.map(()=>{
-            if (!patients.includes(item.userId)) {
-                patients.push(item.userId)
-            }
-        })
+        const patients = new Set(appointments.map(item => String(item.userId)))
         const dashData={
             earnings,
             appointments: appointments.length,
-            patients: patients.length,
-            latestAppointments: appointments.reverse().slice(0,5)
+            patients: patients.size,
+            latestAppointments: [...appointments].reverse().slice(0,5)
         }
         res.json({success:true, dashData})
     } catch (error) {
@@ -156,6 +138,7 @@ const updateDoctorProfile = async (req,res)=>{
     try {
         const {fees,address,available} = req.body
         const docId =req.docId
+        if (fees === '' || fees == null || !Number.isFinite(Number(fees)) || Number(fees) < 0 || !address || typeof address !== 'object' || Array.isArray(address) || typeof address.line1 !== 'string' || typeof address.line2 !== 'string' || typeof available !== 'boolean') return res.json({success:false,message:'Invalid profile details'})
         await doctorModel.findByIdAndUpdate(docId,{fees,address,available})
         res.json({success:true,message:'Profile Updated'})
     } catch (error) {

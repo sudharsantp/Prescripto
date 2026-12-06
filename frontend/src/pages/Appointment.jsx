@@ -1,10 +1,19 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useContext, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AppContext } from '../context/AppContext'
 import { assets } from '../assets/assets'
 import RelatedDoctors from '../components/RelatedDoctors'
 import { toast } from 'react-toastify'
 import axios from 'axios'
+
+// Booking times are clinic-local (Asia/Kolkata), regardless of the visitor's timezone.
+const normalizeTime = (value = '') => {
+  const match = String(value).trim().match(/^(\d{1,2}):(\d{2})\s*(am|pm)?$/i)
+  if (!match) return ''
+  let hour = Number(match[1])
+  if (match[3]) hour = hour % 12 + (match[3].toLowerCase() === 'pm' ? 12 : 0)
+  return `${String(hour).padStart(2, '0')}:${match[2]}`
+}
 
 const Appointment = () => {
   const { docId } = useParams()
@@ -16,6 +25,8 @@ const Appointment = () => {
   const [docSlots, setDocSlots] = useState([])
   const [slotIndex, setSlotIndex] = useState(0)
   const [slotTime, setSlotTime] = useState('')
+  const [booking, setBooking] = useState(false)
+  const bookingRef = useRef(false)
 
   useEffect(() => {
     const foundDoc = doctors.find(doc => doc._id === docId) || null
@@ -28,35 +39,33 @@ const Appointment = () => {
       return
     }
 
-    const today = new Date()
+    const today = new Date(Date.now() + 330 * 60 * 1000)
     const allSlots = []
 
     for (let i = 0; i < 7; i++) {
       const currentDate = new Date(today)
-      currentDate.setDate(today.getDate() + i)
+      currentDate.setUTCDate(today.getUTCDate() + i)
 
-      const endTime = new Date()
-      endTime.setDate(today.getDate() + i)
-      endTime.setHours(21, 0, 0, 0)
+      const endTime = new Date(currentDate)
+      endTime.setUTCHours(21, 0, 0, 0)
 
-      if (today.getDate() === currentDate.getDate()) {
-        currentDate.setHours(currentDate.getHours() > 10 ? currentDate.getHours() + 1 : 10)
-        currentDate.setMinutes(currentDate.getMinutes() > 30 ? 30 : 0)
+      if (i === 0) {
+        const nextHalfHour = Math.ceil((today.getUTCHours() * 60 + today.getUTCMinutes() + 1) / 30) * 30
+        currentDate.setUTCHours(0, Math.max(600, nextHalfHour), 0, 0)
       } else {
-        currentDate.setHours(10)
-        currentDate.setMinutes(0)
+        currentDate.setUTCHours(10, 0, 0, 0)
       }
 
       const timeSlots = []
       while (currentDate < endTime) {
-        const formattedTime = currentDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        const day = currentDate.getDate()
-        const month = currentDate.getMonth() + 1
-        const year = currentDate.getFullYear()
+        const formattedTime = `${String(currentDate.getUTCHours()).padStart(2, '0')}:${String(currentDate.getUTCMinutes()).padStart(2, '0')}`
+        const day = currentDate.getUTCDate()
+        const month = currentDate.getUTCMonth() + 1
+        const year = currentDate.getUTCFullYear()
 
         const slotDate = day + '_' + month + '_' + year
         const bookedForDay = docInfo.slots_booked?.[slotDate]
-        const isSlotAvailable = !(Array.isArray(bookedForDay) && bookedForDay.includes(formattedTime))
+        const isSlotAvailable = !(Array.isArray(bookedForDay) && bookedForDay.some(value => normalizeTime(value) === formattedTime))
 
         if (isSlotAvailable) {
           timeSlots.push({
@@ -65,7 +74,7 @@ const Appointment = () => {
           })
         }
 
-        currentDate.setMinutes(currentDate.getMinutes() + 30)
+        currentDate.setUTCMinutes(currentDate.getUTCMinutes() + 30)
       }
 
       allSlots.push(timeSlots)
@@ -78,6 +87,7 @@ const Appointment = () => {
   }, [docInfo])
 
   const bookAppointment = async () => {
+    if (bookingRef.current) return
     if (!token) {
       toast.warn('Login to book appointment')
       return navigate('/login')
@@ -94,11 +104,18 @@ const Appointment = () => {
       return
     }
 
+    if (!docInfo.available) {
+      toast.warn('This doctor is currently unavailable')
+      return
+    }
+
+    bookingRef.current = true
+    setBooking(true)
     try {
       const date = selectedDaySlots[0].datetime
-      const day = date.getDate()
-      const month = date.getMonth() + 1
-      const year = date.getFullYear()
+      const day = date.getUTCDate()
+      const month = date.getUTCMonth() + 1
+      const year = date.getUTCFullYear()
 
       const slotDate = day + '_' + month + '_' + year
       const { data } = await axios.post(
@@ -116,6 +133,9 @@ const Appointment = () => {
     } catch (error) {
       console.log(error)
       toast.error(error?.response?.data?.message || error.message)
+    } finally {
+      bookingRef.current = false
+      setBooking(false)
     }
   }
 
@@ -194,8 +214,8 @@ const Appointment = () => {
                 className={`text-center py-6 min-w-16 rounded-full cursor-pointer ${slotIndex === index ? 'bg-primary text-white' : 'border border-gray-200'}`}
                 key={index}
               >
-                <p>{dayOfWeek[item[0].datetime.getDay()]}</p>
-                <p>{item[0].datetime.getDate()}</p>
+                <p>{dayOfWeek[item[0].datetime.getUTCDay()]}</p>
+                <p>{item[0].datetime.getUTCDate()}</p>
               </div>
             )
           ))}
@@ -213,7 +233,7 @@ const Appointment = () => {
             <p className='text-sm text-gray-400 font-light'>No available slots for this day.</p>
           )}
         </div>
-        <button onClick={bookAppointment} className='bg-primary text-white text-sm font-light px-14 py-3 rounded-full my-6'>Book an Appointment</button>
+        <button onClick={bookAppointment} disabled={booking || !docInfo.available} className='bg-primary text-white text-sm font-light px-14 py-3 rounded-full my-6 disabled:opacity-50'>{booking ? 'Booking...' : docInfo.available ? 'Book an Appointment' : 'Doctor unavailable'}</button>
       </div>
       {/*-----Listing Related Doctors-----*/}
       <RelatedDoctors docId={docId} speciality={docInfo.speciality} />

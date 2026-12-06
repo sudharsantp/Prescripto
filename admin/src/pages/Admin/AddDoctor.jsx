@@ -36,10 +36,6 @@ const onSubmitHandler = async (event) =>{
     formData.append('speciality',speciality)
     formData.append('degree',degree)
     formData.append('address',JSON.stringify({line1:address1,line2:address2}))
-    //console log formdata
-    formData.forEach((value,key)=>{
-      console.log(`${key}: ${value}`);
-    })
     const {data} =await axios.post(backendUrl + '/api/admin/add-doctor',formData,{headers:{aToken}})
 
     if(data.success){
@@ -61,7 +57,6 @@ const onSubmitHandler = async (event) =>{
 
   } catch (error) {
     toast.error(error.message)
-    console.log(error)
     
   }
 

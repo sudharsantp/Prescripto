@@ -24,7 +24,7 @@ const DoctorDashboard = () => {
           <img className='w-14' src={assets.earning_icon} alt="" />
           <div>
             <p className='text-xl font-semibold text-gray-600'>{currency} {dashData.earnings}</p>
-            <p className='text-gray-400'>Doctors</p>
+            <p className='text-gray-400'>Earnings</p>
           </div>
         </div>
 

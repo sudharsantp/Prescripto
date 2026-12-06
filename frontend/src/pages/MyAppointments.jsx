@@ -20,8 +20,7 @@ const getUserAppointments = async()=>{
   try {
     const{data} = await axios.get(backendUrl+'/api/user/appointments',{headers:{token}})
     if (data.success) {
-      setAppointments(data.appointments.reverse())
-     console.log(data.appointments)
+      setAppointments([...data.appointments].reverse())
     }
   } catch (error) {
     console.log(error)
@@ -58,7 +57,6 @@ const initPay = (order) =>{
   order_id: order.id,
   receipt: order.receipt,
   handler: async(response)=>{
-   console.log(response)
    try {
     const {data} =await axios.post(backendUrl+'/api/user/verifyRazorpay',response,{headers:{token}})
     if (data.success) {
@@ -76,7 +74,7 @@ const initPay = (order) =>{
  rzp.open()
 }
 
-const ONLINE_PAYMENTS_ENABLED = false
+const ONLINE_PAYMENTS_ENABLED = import.meta.env.VITE_RAZORPAY_ENABLED === 'true'
 
 const appointmentRazorpay = async (appointmentId) => {
   if (!ONLINE_PAYMENTS_ENABLED) {
@@ -123,7 +121,7 @@ useEffect(()=>{
               </div>
               <div className='flex flex-col gap-2 justify-end'>
               {!item.cancelled && item.payment && !item.isCompleted &&   <button className='sm:min-w-48 py-2 border rounded text-stone-500 bg-indigo-50'>Paid</button>}
-                {!item.cancelled && !item.payment && !item.isCompleted && <button onClick={() => appointmentRazorpay(item._id)} aria-disabled='true' title='Online payment is temporarily disabled while payment verification is being upgraded' className='text-sm text-stone-400 bg-stone-50 text-center sm:min-w-48 py-2 border rounded cursor-not-allowed'>Pay Online (Unavailable)</button>}
+                {!item.cancelled && !item.payment && !item.isCompleted && <button onClick={() => appointmentRazorpay(item._id)} aria-disabled={!ONLINE_PAYMENTS_ENABLED} className='text-sm text-stone-500 text-center sm:min-w-48 py-2 border rounded'>{ONLINE_PAYMENTS_ENABLED ? 'Pay Online' : 'Pay Online (Unavailable)'}</button>}
                 {!item.cancelled && !item.isCompleted && <button onClick={()=>cancelAppointment(item._id)} className='text-sm text-stone-500 text-center sm:min-w-48 py-2 border  hover:bg-red-600 hover:text-white transition-all duration-300 rounded'>Cancel Appointment</button>}
                 {item.cancelled && !item.isCompleted && <button className='sm:min-w-48 py-2 border border-red-500 rounded text-red-500'>Appointment cancelled</button>}
                 {item.isCompleted && <button className='sm:min-w-48 py-2 border border-green-500 rounded text-green-500'>Completed</button>}

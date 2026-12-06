@@ -46,9 +46,9 @@ test('doctor list reports a failed query', async () => {
   mock.method(console, 'log', () => {})
   try {
     let body
-    await doctorList({}, { json: value => { body = value } })
+    await doctorList({}, { status: () => ({ json: value => { body = value } }) })
     assert.equal(body.success, false)
-    assert.equal(body.message, 'mock query failure')
+    assert.equal(body.message, 'Unable to load doctors')
   } finally { mock.restoreAll() }
 })
 
@@ -60,7 +60,7 @@ test('authenticated payment endpoints remain disabled', async () => {
   const server = createApp().listen(0, '127.0.0.1')
   await new Promise(resolve => server.once('listening', resolve))
   try {
-    const token = jwt.sign({ id: 'mock-user' }, process.env.JWT_SECRET)
+    const token = jwt.sign({ id: 'mock-user', role: 'user' }, process.env.JWT_SECRET)
     for (const path of ['payment-razorpay', 'verifyRazorpay']) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/api/user/${path}`, {
         method: 'POST', headers: { token, 'content-type': 'application/json' }, body: '{}'

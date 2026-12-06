@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { AppContext } from '../context/AppContext'
 import {assets} from '../assets/assets'
 import axios from 'axios'
@@ -8,6 +8,16 @@ const MyProfile = () => {
  const {userData,setUserData,token,backendUrl,loadUserProfileData} = useContext(AppContext)
   const [isEdit, setIsEdit] = useState(false)
   const[image,setImage] =  useState(false)
+  const [imagePreview, setImagePreview] = useState('')
+  useEffect(() => {
+    if (!image) {
+      setImagePreview('')
+      return
+    }
+    const url = URL.createObjectURL(image)
+    setImagePreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [image])
   const updateUserProfileData = async ()=>{
    try {
     const formData = new FormData()
@@ -39,10 +49,10 @@ const MyProfile = () => {
         isEdit
         ?<label htmlFor="image">
          <div className='inline-block relative cursor-pointer'>
-          <img className='w-36 rounded opacity-75' src={image ? URL.createObjectURL(image): userData.image} alt="" />
+          <img className='w-36 rounded opacity-75' src={imagePreview || userData.image} alt="" />
           <img className='w-10 absolute bottom-12 right-12' src={image ? '':assets.upload_icon }  alt="" />
          </div>
-         <input onChange={(e)=>setImage(e.target.files[0])} type="file" id="image" hidden />
+         <input onChange={(e)=>setImage(e.target.files[0] || false)} type="file" accept="image/*" id="image" hidden />
         </label>
         :<img className='w-36 rounded' src={userData.image} alt="" />
       }

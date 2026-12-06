@@ -1,3 +1,4 @@
+import { book, cancel } from '../services/appointments.js'
 import validator from 'validator'
 import bcrypt from 'bcryptjs'
 import userModel from '../models/userModel.js'
@@ -6,6 +7,7 @@ import { v2 as cloudinary } from 'cloudinary'
 import doctorModel from '../models/doctorModel.js'
 import appointmentModel from '../models/appointmentModel.js'
 import razorpay from 'razorpay'
+import { unlink } from 'node:fs/promises'
 
 
 
@@ -37,7 +39,7 @@ const registerUser = async (req, res) => {
         const newUser = new userModel(userData)
         const user = await newUser.save()
 
-        const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET)
+        const token = jwt.sign({ id: user._id, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '1d' })
         res.json({ success: true, token })
 
     } catch (error) {
@@ -56,7 +58,7 @@ const loginUser = async (req, res) => {
         }
         const isMatch = await bcrypt.compare(password, user.password)
         if (isMatch) {
-            const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET)
+            const token = jwt.sign({ id: user._id, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '1d' })
             res.json({ success: true, token })
         }
         else {
@@ -90,65 +92,36 @@ const updateProfile = async (req, res) => {
         if (!name || !phone || !dob || !gender) {
             return res.json({ success: false, message: "Data Missing" })
         }
-        await userModel.findByIdAndUpdate(userId, { name, phone, address: JSON.parse(address), dob, gender })
+        let parsedAddress
+        try { parsedAddress = JSON.parse(address) } catch { return res.json({ success: false, message: 'Invalid address' }) }
+        if (typeof name !== 'string' || !name.trim() || typeof phone !== 'string' || !phone.trim() || !parsedAddress || typeof parsedAddress !== 'object' || Array.isArray(parsedAddress) || typeof parsedAddress.line1 !== 'string' || typeof parsedAddress.line2 !== 'string' || typeof gender !== 'string' || typeof dob !== 'string' || Number.isNaN(Date.parse(dob)) || new Date(dob) > new Date()) return res.json({ success: false, message: 'Invalid profile details' })
+        const updates = { name, phone, address: parsedAddress, dob, gender }
         if (imageFile) {
             //upload to cloud
             const imageUpload = await cloudinary.uploader.upload(imageFile.path, { resource_type: 'image' })
             const imageURL = imageUpload.secure_url
 
-            await userModel.findByIdAndUpdate(userId, { image: imageURL })
+            updates.image = imageURL
         }
+        await userModel.findByIdAndUpdate(userId, updates)
         res.json({ success: true, message: "Profile Updated" })
 
     } catch (error) {
         console.log(error)
         res.json({ success: false, message: error.message })
 
+    } finally {
+        if (req.file?.path) await unlink(req.file.path).catch(() => {})
     }
 }
 //API to book appointment
 const bookAppointment = async (req, res) => {
     try {
-        const { docId, slotDate, slotTime } = req.body
-        const userId = req.user.id
-        const docData = await doctorModel.findById(docId).select('-password')
-        if (!docData.available) {
-            return res.json({ success: false, message: 'Doctor not available' })
-        }
-        let slots_booked = docData.slots_booked
-        //checking slots availablity
-        if (slots_booked[slotDate]) {
-            if (slots_booked[slotDate].includes(slotTime)) {
-                return res.json({ success: false, message: 'Slot not available' })
-            } else {
-                slots_booked[slotDate].push(slotTime)
-            }
-        } else {
-            slots_booked[slotDate] = []
-            slots_booked[slotDate].push(slotTime)
-        }
-        const userData = await userModel.findById(userId).select('-password')
-        delete docData.slots_booked
-        const appointmentData = {
-            userId,
-            docId,
-            userData,
-            docData,
-            amount: docData.fees,
-            slotDate,
-            slotTime,
-            date: Date.now()
-        }
-        const newAppointment = new appointmentModel(appointmentData)
-        await newAppointment.save()
-        //save new slots data in Docdata
-        await doctorModel.findByIdAndUpdate(docId, { slots_booked })
+        await book({ ...req.body, userId: req.user.id })
         res.json({ success: true, message: 'Appointment Booked' })
-
-
     } catch (error) {
-        console.log(error)
-        res.json({ success: false, message: error.message })
+        const known = ['Invalid appointment details', 'Invalid or expired appointment slot', 'Doctor not available', 'User not found', 'Slot not available']
+        res.status(known.includes(error.message) ? 400 : 500).json({ success: false, message: known.includes(error.message) ? error.message : 'Unable to book appointment' })
     }
 }
 //api to get user appointments for frontend my-appointments
@@ -165,27 +138,11 @@ const listAppointment = async (req, res) => {
 //api to cancel appointment
 const cancelAppointment = async (req, res) => {
     try {
-        const userId = req.user.id
-        const { appointmentId } = req.body
-        const appointmentData = await appointmentModel.findById(appointmentId)
-        //verify
-        if (appointmentData.userId !== userId) {
-
-            return res.json({ success: false, message: 'Unauthorized action' })
-        }
-
-        await appointmentModel.findByIdAndUpdate(appointmentId, { cancelled: true })
-        // releasing slots
-        const { docId, slotDate, slotTime } = appointmentData
-        const doctorData = await doctorModel.findById(docId)
-        let slots_booked = doctorData.slots_booked
-        slots_booked[slotDate] = slots_booked[slotDate].filter(e => e !== slotTime)
-        await doctorModel.findByIdAndUpdate(docId, { slots_booked })
+        await cancel({ appointmentId: req.body.appointmentId, userId: req.user.id })
         res.json({ success: true, message: 'Appointment Cancelled' })
-
     } catch (error) {
-        console.log(error)
-        res.json({ success: false, message: error.message })
+        const known = ['Appointment not found', 'Completed appointment cannot be cancelled']
+        res.status(known.includes(error.message) ? 400 : 500).json({ success: false, message: known.includes(error.message) ? error.message : 'Unable to cancel appointment' })
     }
 }
 const getRazorpayInstance = () => {

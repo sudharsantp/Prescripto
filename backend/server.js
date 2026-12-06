@@ -9,6 +9,8 @@ import connectCloudinary from './config/cloudinary.js'
 import adminRouter from './routes/adminRoute.js'
 import doctorRouter from './routes/doctorRoute.js'
 import userRouter from './routes/userRoute.js'
+import { loginLimiter, validateCredentials } from './middlewares/security.js'
+import { razorpayWebhook } from './controllers/paymentController.js'
 
 const DB_STATES = {
     0: 'disconnected',
@@ -24,8 +26,13 @@ const createApp = () => {
     const app = express()
 
     // Middleware
-    app.use(express.json())
-    app.use(cors())
+    const allowedOrigins = (process.env.CORS_ORIGINS || 'https://prescripto-opal-ten.vercel.app,https://app-admin-dfrl.onrender.com,http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174').split(',').map(origin => origin.trim()).filter(Boolean)
+    app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)) }))
+    // Razorpay signs the exact request bytes; parse this route before JSON middleware.
+    app.post('/api/payments/razorpay/webhook', express.raw({ type: 'application/json', limit: '100kb' }), razorpayWebhook)
+    app.use(express.json({ limit: '100kb' }))
+    const authLimit = loginLimiter()
+    app.use(['/api/user/login', '/api/user/register', '/api/doctor/login', '/api/admin/login'], authLimit, validateCredentials)
 
     // Fail fast on DB-backed API routes when MongoDB is not connected
     app.use('/api', (req, res, next) => {
@@ -64,7 +71,7 @@ const createApp = () => {
         if (res.headersSent) {
             return next(err)
         }
-        res.status(500).json({
+        res.status(err.status === 400 || err.status === 413 ? err.status : 500).json({
             success: false,
             message: 'Internal server error'
         })
